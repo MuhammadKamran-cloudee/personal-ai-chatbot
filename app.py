@@ -9,17 +9,16 @@ st.set_page_config(
 )
 
 st.title("🤖 My Personal AI Assistant")
-st.write("Welcome! Ask me anything.")
+st.write("Welcome! Your personal AI assistant is ready.")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Show previous messages
+# Display chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Chat input
 question = st.chat_input("Ask me anything...")
 
 if question:
@@ -33,23 +32,27 @@ if question:
     with st.chat_message("assistant"):
         try:
             client = OpenAI(
-                api_key=st.secrets["OPENAI_API_KEY"]
+                api_key=st.secrets["GROQ_API_KEY"],
+                base_url="https://api.groq.com/openai/v1"
             )
 
-            response = client.responses.create(
-                model="gpt-5.5",
-                instructions=(
-                    "You are a helpful personal AI assistant. "
-                    "Explain answers in simple language and provide "
-                    "step-by-step instructions when useful. "
-                    "You can help with SQL, PL/SQL, documents and "
-                    "general questions. Reply in the language "
-                    "the user prefers."
-                ),
-                input=st.session_state.messages
+            response = client.chat.completions.create(
+                model="openai/gpt-oss-120b",
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a helpful personal AI assistant. "
+                            "Explain things in simple language and provide "
+                            "step-by-step guidance. Help with SQL, PL/SQL, "
+                            "documents and general questions. Reply in "
+                            "the language the user prefers."
+                        )
+                    }
+                ] + st.session_state.messages
             )
 
-            answer = response.output_text
+            answer = response.choices[0].message.content
             st.markdown(answer)
 
             st.session_state.messages.append(
