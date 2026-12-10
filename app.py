@@ -3,6 +3,7 @@ from openai import OpenAI
 from pypdf import PdfReader
 from docx import Document
 from openpyxl import load_workbook
+from io import BytesIO
 
 st.set_page_config(
     page_title="My Personal AI Assistant",
@@ -11,7 +12,7 @@ st.set_page_config(
 )
 
 st.title("🤖 My Personal AI Assistant")
-st.write("Ask questions or upload your documents.")
+st.write("Ask questions or upload multiple documents.")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -19,76 +20,94 @@ if "messages" not in st.session_state:
 if "document_text" not in st.session_state:
     st.session_state.document_text = ""
 
-if "document_name" not in st.session_state:
-    st.session_state.document_name = ""
+if "document_names" not in st.session_state:
+    st.session_state.document_names = []
 
-# Document upload
+if "file_signature" not in st.session_state:
+    st.session_state.file_signature = None
+
+# Multiple document upload
 st.sidebar.header("📁 Upload Documents")
 
-uploaded_file = st.sidebar.file_uploader(
-    "Upload PDF, Word or Excel",
-    type=["pdf", "docx", "xlsx"]
+uploaded_files = st.sidebar.file_uploader(
+    "Select multiple PDF, Word or Excel files",
+    type=["pdf", "docx", "xlsx"],
+    accept_multiple_files=True
 )
 
-if uploaded_file:
-    if st.session_state.document_name != uploaded_file.name:
-        try:
-            text = ""
-
-            if uploaded_file.name.endswith(".pdf"):
-                reader = PdfReader(uploaded_file)
-                for page in reader.pages:
-                    text += (page.extract_text() or "") + "\n"
-
-            elif uploaded_file.name.endswith(".docx"):
-                doc = Document(uploaded_file)
-                for paragraph in doc.paragraphs:
-                    text += paragraph.text + "\n"
-
-            elif uploaded_file.name.endswith(".xlsx"):
-                workbook = load_workbook(
-                    uploaded_file,
-                    data_only=True,
-                    read_only=True
-                )
-
-                for sheet in workbook.worksheets:
-                    text += f"\nSheet: {sheet.title}\n"
-                    for row in sheet.iter_rows(values_only=True):
-                        text += " | ".join(
-                            str(cell) if cell is not None else ""
-                            for cell in row
-                        ) + "\n"
-
-            st.session_state.document_text = text[:20000]
-            st.session_state.document_name = uploaded_file.name
-
-            if text.strip():
-                st.sidebar.success("Document uploaded successfully!")
-            else:
-                st.sidebar.warning(
-                    "No readable text found in this document."
-                )
-
-        except Exception as e:
-            st.sidebar.error(f"Document error: {e}")
-
-if st.session_state.document_name:
-    st.sidebar.info(
-        f"Current document: {st.session_state.document_name}"
+if uploaded_files:
+    signature = tuple(
+        (f.name, f.size) for f in uploaded_files
     )
 
-    if st.sidebar.button("Remove document"):
-        st.session_state.document_text = ""
-        st.session_state.document_name = ""
-        st.rerun()
+    if signature != st.session_state.file_signature:
+        combined_text = ""
+        document_names = []
+
+        for uploaded_file in uploaded_files:
+            try:
+                file_bytes = uploaded_file.getvalue()
+                text = ""
+
+                if uploaded_file.name.lower().endswith(".pdf"):
+                    reader = PdfReader(BytesIO(file_bytes))
+                    for page in reader.pages:
+                        text += (page.extract_text() or "") + "\n"
+
+                elif uploaded_file.name.lower().endswith(".docx"):
+                    doc = Document(BytesIO(file_bytes))
+                    for paragraph in doc.paragraphs:
+                        text += paragraph.text + "\n"
+
+                elif uploaded_file.name.lower().endswith(".xlsx"):
+                    workbook = load_workbook(
+                        BytesIO(file_bytes),
+                        data_only=True,
+                        read_only=True
+                    )
+
+                    for sheet in workbook.worksheets:
+                        text += f"\nSheet: {sheet.title}\n"
+                        for row in sheet.iter_rows(values_only=True):
+                            text += " | ".join(
+                                str(cell) if cell is not None else ""
+                                for cell in row
+                            ) + "\n"
+
+                if text.strip():
+                    combined_text += (
+                        f"\n\nDOCUMENT: {uploaded_file.name}\n{text}"
+                    )
+                    document_names.append(uploaded_file.name)
+                else:
+                    st.sidebar.warning(
+                        f"No readable text: {uploaded_file.name}"
+                    )
+
+            except Exception as e:
+                st.sidebar.error(
+                    f"Error in {uploaded_file.name}: {e}"
+                )
+
+        st.session_state.document_text = combined_text[:40000]
+        st.session_state.document_names = document_names
+        st.session_state.file_signature = signature
+
+        if document_names:
+            st.sidebar.success(
+                f"{len(document_names)} document(s) uploaded!"
+            )
+
+if st.session_state.document_names:
+    st.sidebar.write("**Uploaded Documents:**")
+    for name in st.session_state.document_names:
+        st.sidebar.write("📄 " + name)
 
 # Display chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Chat input
 question = st.chat_input("Ask me anything...")
 
 if question:
@@ -110,24 +129,23 @@ if question:
             You are a helpful personal AI assistant.
 
             Language rules:
-            - If the user writes in Roman Urdu, reply in Roman Urdu.
-            - If the user writes in English, reply in English.
+            - If user writes in Roman Urdu, reply in Roman Urdu.
+            - If user writes in English, reply in English.
             - Explain technical topics in simple language.
-            - Give step-by-step instructions when useful.
-            - Help with SQL, PL/SQL, MAXIMO, Siebel and general topics.
+            - Give step-by-step instructions.
+            - Help with SQL, PL/SQL, MAXIMO and Siebel.
 
             Document rules:
-            - If a document is provided, answer using its content.
-            - Explain document procedures step by step.
+            - Use all uploaded documents when answering.
+            - Mention the document name when relevant.
+            - Explain procedures step by step.
             - If information is missing, clearly say so.
-            - Do not invent information.
+            - Never invent information.
             """
 
             if st.session_state.document_text:
                 system_prompt += (
-                    "\n\nUploaded document: "
-                    + st.session_state.document_name
-                    + "\n\nDocument content:\n"
+                    "\n\nUPLOADED DOCUMENTS:\n"
                     + st.session_state.document_text
                 )
 
